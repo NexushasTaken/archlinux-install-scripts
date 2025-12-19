@@ -379,6 +379,9 @@ def post_install():
     log.info("Set 'root' password")
     run("passwd", "root")
 
+    # TODO: add USER_NAME to wheel group
+    # TODO: uncomment the wheel line in visudo
+
     # Cleanup
     files_to_remove = [POST_SETUP_PATH]
     if log.ask(f"Remove {' '.join(files_to_remove)}?", True):
