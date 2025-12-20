@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # vi: tabstop=4 shiftwidth=4 softtabstop=4 expandtab
 
+import re
 import tempfile
 import argparse
 from argparse import Namespace
@@ -232,6 +233,16 @@ def write_file(file: str, content: str, mode="overwrite"):
             f.write(content)
 
 
+def sed(pattern: str, replacement: str, filename: str, backup_prefix=".bk") -> int:
+    repl = rf"s/{pattern}/{replacement}/"
+    if log.ask("Review the contents?"):
+        run_bash(f"sed {quote(repl)} {filename} | {PAGER}", force=True)
+        if not log.ask("Continue to sed?"):
+            log.info(f"Skipped: sed -i{backup_prefix} {quote(repl)} {filename}")
+            return
+    run("sed", f"-i{backup_prefix}", repl, filename)
+
+
 def read_file(file: str) -> str:
     path = Path(file)
     return path.read_text(encoding="utf-8") if path.is_file() else ""
@@ -360,6 +371,9 @@ def post_install():
     conf = ConfObj("/etc/pacman.conf")
     conf.set_key("options.SigLevel", "Never")
     conf.set_key("options.LocalFileSigLevel", "Never")
+    conf.uncomment_key("options.Colors")
+    conf.uncomment_key("options.VerbosePkgLists")
+    conf.insert_line("ILoveCandy", conf.find_key_line("options", "ParallelDownloads"))
     conf.write(write_file)
 
     # Restore Point
@@ -376,11 +390,15 @@ def post_install():
         log.info(f"Set '{USER_NAME}' password")
         run("passwd", USER_NAME)
 
-    log.info("Set 'root' password")
-    run("passwd", "root")
+        if log.ask(f"Make user named {quote(USER_NAME)} by sudo?"):
+            run("usermod", "-aG", "wheel", USER_NAME)
+            sed(r"^# \(%wheel ALL=(ALL:ALL) ALL\)$", r"\1", "/etc/sudoers")
 
     # TODO: add USER_NAME to wheel group
     # TODO: uncomment the wheel line in visudo
+
+    log.info("Set 'root' password")
+    run("passwd", "root")
 
     # Cleanup
     files_to_remove = [POST_SETUP_PATH]
@@ -395,11 +413,16 @@ try:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true",
                         help="Print commands without executing")
+    parser.add_argument("--force-sudo", action="store_true",
+                        help="Run commands as sudo")
     parser.add_argument("--pre-install", action="store_true",
                         help="Install the archlinux system.")
     parser.add_argument("--post-install", action="store_true",
                         help="Final setup after installing archlinux system.")
     args = parser.parse_args()
+    if os.geteuid() != 0:
+        parser.error("must be run as sudo")
+
     if not (args.pre_install or args.post_install):
         parser.error("You must specify at least --pre-install or --post-install or both")
 
