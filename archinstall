@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+DIR="${BASH_SOURCE[0]}"
+DIR="$(realpath "$DIR")"
+DIR="$(dirname "$DIR")"
+BIN="$DIR/.venv/bin/archinstall"
+
+args=(
+  --advance
+  --offline
+  --skip-ntp
+  --skip-wifi-check
+  --skip-version-check
+  --config "$DIR/user_configuration.json"
+  --creds "$DIR/user_credentials.json"
+  --mountpoint "/mnt/archinstall"
+)
+echo "$BIN" "${args[@]}" "$@"
+"$BIN" "${args[@]}" "$@"
