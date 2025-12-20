@@ -391,20 +391,19 @@ def post_install():
                 run("rm", "-vf", f)
 
 
-if __name__ == "__main__":
-    try:
-        parser = argparse.ArgumentParser()
-        parser.add_argument("--dry-run", action="store_true",
-                            help="Print commands without executing")
-        parser.add_argument("--pre-install", action="store_true",
-                            help="Install the archlinux system.")
-        parser.add_argument("--post-install", action="store_true",
-                            help="Final setup after installing archlinux system.")
-        args = parser.parse_args()
-        if args.pre_install:
-            pre_install()
-        elif args.post_install:
-            post_install()
-    except KeyboardInterrupt:
-        log.error("Aborted by user")
-        sys.exit(1)
+try:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Print commands without executing")
+    parser.add_argument("--pre-install", action="store_true",
+                        help="Install the archlinux system.")
+    parser.add_argument("--post-install", action="store_true",
+                        help="Final setup after installing archlinux system.")
+    args = parser.parse_args()
+    if args.pre_install:
+        pre_install()
+    elif args.post_install:
+        post_install()
+except KeyboardInterrupt:
+    log.error("Aborted by user")
+    sys.exit(1)
