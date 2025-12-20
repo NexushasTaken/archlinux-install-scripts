@@ -29,8 +29,8 @@ PROFILES = {
 
 PROFILE = PROFILES["vm"]
 
-HOST_NAME = PROFILES["hostname"]
-USER_NAME = PROFILES["username"]
+HOST_NAME = PROFILE["hostname"]
+USER_NAME = PROFILE["username"]
 
 DRIVE = PROFILE["drive"]
 BOOT_LABEL = PROFILE["boot_label"]
