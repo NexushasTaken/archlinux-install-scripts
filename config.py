@@ -1,11 +1,41 @@
+# vi: tabstop=4 shiftwidth=4 softtabstop=4 expandtab
 # ===== Config ======
+PROFILES = {
+    "vm": {
+        "hostname": "vm",
+        "username": "nexus",
+        "drive": "/dev/vda",
+        "boot_label": "EFI BOOT",
+        "root_label": "archvm",
+        "root_mount": "/mnt/vm"
+    },
+    "installer": {
+        "hostname": "arch",
+        "username": "installer",
+        "drive": "/dev/vdb",
+        "boot_label": "EFI BOOT",
+        "root_label": "archinstall",
+        "root_mount": "/mnt/installer"
+    },
+    "nexus": {
+        "hostname": "nexos",
+        "username": "nexus",
+        "drive": "/dev/sda",
+        "boot_label": "EFI BOOT",
+        "root_label": "arch",
+        "root_mount": "/mnt/arch"
+    },
+}
+
+PROFILE = PROFILES["vm"]
+
 HOST_NAME = "vm"
 USER_NAME = "nexus"
 
-DRIVE = "/dev/vda"
-BOOT_LABEL = "LINUX BOOT"
-ROOT_LABEL = "ArchLinux"
-ROOT_MOUNT = "/mnt/arch"
+DRIVE = PROFILE["drive"]
+BOOT_LABEL = PROFILE["boot_label"]
+ROOT_LABEL = PROFILE["root_label"]
+ROOT_MOUNT = PROFILE["root_mount"]
 
 REPO_NAME = "latest"
 REPO_SERVER = "http://10.0.2.2:8000"
