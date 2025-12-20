@@ -395,10 +395,11 @@ try:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true",
                         help="Print commands without executing")
-    parser.add_argument("--pre-install", action="store_true",
-                        help="Install the archlinux system.")
-    parser.add_argument("--post-install", action="store_true",
-                        help="Final setup after installing archlinux system.")
+    group = parser.add_argument_group("Install options")
+    group.add_argument("--pre-install", action="store_true",
+                       help="Install the archlinux system.")
+    group.add_argument("--post-install", action="store_true",
+                       help="Final setup after installing archlinux system.")
     args = parser.parse_args()
     if args.pre_install:
         pre_install()
