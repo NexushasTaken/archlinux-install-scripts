@@ -132,7 +132,7 @@ log = Logger()
 
 
 # ===== Command execution =====
-def run(*cmd, sudo=False, check=True, ask=False, force=False):
+def run(*cmd, check=True, ask=False, force=False):
     arguments = []
     for part in cmd:
         if isinstance(part, str):
@@ -141,7 +141,7 @@ def run(*cmd, sudo=False, check=True, ask=False, force=False):
             arguments.extend(map(str, part))
         else:
             raise TypeError(f"Invalid command element: {part!r}")
-    if sudo:
+    if args.force_sudo:
         arguments.insert(0, "sudo")
 
     cmd_str = " ".join(a for a in arguments)
@@ -157,28 +157,28 @@ def run(*cmd, sudo=False, check=True, ask=False, force=False):
     return result.returncode
 
 
-def run_ask(*cmd, sudo=False, default=True, check=True):
+def run_ask(*cmd, default=True, check=True):
     cmd_str = " ".join(quote(str(a)) for a in cmd)
     if not log.ask(f"Run this command? {cmd_str}", default):
         log.info("Skipped")
         return None
-    return run(*cmd, sudo=sudo, check=check)
+    return run(*cmd, check=check)
 
 
-def run_bash(cmd: str, sudo=False, check=True, force=False):
-    return run("bash", "-c", cmd, sudo=sudo, check=check, force=force)
+def run_bash(cmd: str, check=True, force=False):
+    return run("bash", "-c", cmd, check=check, force=force)
 
 
-def mkdir(path: str, sudo=False, check=True):
-    return run("mkdir", "-vp", path, sudo=sudo, check=check)
+def mkdir(path: str, check=True):
+    return run("mkdir", "-vp", path, check=check)
 
 
-def copy(*srcs, dst: str, recursive=False, sudo=False, check=True):
+def copy(*srcs, dst: str, recursive=False, check=True):
     arguments = ["cp"]
 
     if recursive:
         arguments.append("-vr")
-    return run(*arguments, *srcs, dst, sudo=sudo, check=check)
+    return run(*arguments, *srcs, dst, check=check)
 
 
 # ===== Helpers =====
