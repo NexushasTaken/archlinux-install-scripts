@@ -29,6 +29,8 @@ PROFILES = {
 
 PROFILE = PROFILES["vm"]
 
+LIVE_INSTALL = PROFILE["drive"].startswith("/dev/sd")
+FORMAT_DRIVE = not LIVE_INSTALL
 HOST_NAME = PROFILE["hostname"]
 USER_NAME = PROFILE["username"]
 

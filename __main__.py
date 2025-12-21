@@ -14,7 +14,7 @@ import curses
 from confobj import ConfObj
 from extra import tries_prompts, last_choice_answer
 from typing import Union
-from config import BOOT_LABEL, DEFAULT_PACKAGES, DRIVE, HOST_NAME, REPO_NAME, REPO_SERVER, ROOT_LABEL, ROOT_MOUNT, USER_NAME
+from config import BOOT_LABEL, DEFAULT_PACKAGES, DRIVE, HOST_NAME, REPO_NAME, REPO_SERVER, ROOT_LABEL, ROOT_MOUNT, USER_NAME, FORMAT_DRIVE, LIVE_INSTALL
 
 BACKUP_FILE_SUFFIX = ".bk"
 PAGER = os.environ.get("PAGER", "less")
@@ -254,7 +254,7 @@ def setup_umount_partitions():
 
 
 def setup_partitions(args):
-    if not log.ask(f"Format the drive? ({DRIVE})", False, -1):
+    if not log.ask(f"Format the drive? ({DRIVE})", FORMAT_DRIVE, -1):
         return
 
     setup_umount_partitions()
@@ -300,7 +300,7 @@ def setup_pacman(args):
     if not conf.has_key("options.ILoveCandy"):
         conf.insert_line("ILoveCandy", conf.find_key_line("options", "ParallelDownloads"))
 
-    if log.ask("Setup custom repository?", True):
+    if log.ask(f"Setup custom repository({REPO_NAME})?"):
         conf.add_section(REPO_NAME)
         conf.set_key("latest.SigLevel", "Never")
         conf.set_key("latest.Server", REPO_SERVER)
@@ -335,8 +335,8 @@ def finalize(args):
 
 # ===== Install Archlinux System =====
 def pre_install():
-    if not args.dry_run and read_file("/etc/hostname").strip() != "archiso":
-        log.error("Pre-install must be perform inside archlinux live installation media.", do_exit=True)
+    # if not args.dry_run and read_file("/etc/hostname").strip() != "archiso":
+    #     log.error("Pre-install must be perform inside archlinux live installation media.", do_exit=True)
 
     setup_partitions(args)
     setup_pacman(args)
