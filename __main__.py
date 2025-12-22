@@ -273,26 +273,9 @@ def setup_partitions(args):
     run("mount", "--mkdir", f"{DRIVE}1", f"{ROOT_MOUNT}/boot")
 
 
-def setup_pacman(args):
-    if not log.ask("Setup pacman configurations?", True):
-        return
-
-    backup_file("/etc/pacman.conf")
-
-    conf = ConfObj("/etc/pacman.conf")
-
+def setup_pacman_defaults(conf: ConfObj):
     conf.set_key("options.SigLevel", "Never")
     conf.set_key("options.LocalFileSigLevel", "Never")
-
-    if log.ask("Disable [core], [extra] and [multilib]?"):
-        conf.comment_section("core")
-        conf.comment_section("extra")
-        conf.comment_section("multilib")
-
-    conf.del_section("community")
-    conf.uncomment_section("community-testing")
-    conf.del_section("community-testing")
-
     conf.uncomment_key("options.Color")
     conf.uncomment_key("options.VerbosePkgLists")
     conf.uncomment_key("options.ParallelDownloads")
@@ -304,6 +287,26 @@ def setup_pacman(args):
         conf.add_section(REPO_NAME)
         conf.set_key("latest.SigLevel", "Never")
         conf.set_key("latest.Server", REPO_SERVER)
+
+
+def setup_pacman(args):
+    if not log.ask("Setup pacman configurations?", True):
+        return
+
+    backup_file("/etc/pacman.conf")
+
+    conf = ConfObj("/etc/pacman.conf")
+
+    if log.ask("Disable [core], [extra] and [multilib]?"):
+        conf.comment_section("core")
+        conf.comment_section("extra")
+        conf.comment_section("multilib")
+
+    conf.del_section("community")
+    conf.uncomment_section("community-testing")
+    conf.del_section("community-testing")
+
+    setup_pacman_defaults(conf)
 
     conf.write(write_file)
 
@@ -369,11 +372,7 @@ def post_install():
 
     # Pacman Configuration
     conf = ConfObj("/etc/pacman.conf")
-    conf.set_key("options.SigLevel", "Never")
-    conf.set_key("options.LocalFileSigLevel", "Never")
-    conf.uncomment_key("options.Colors")
-    conf.uncomment_key("options.VerbosePkgLists")
-    conf.insert_line("ILoveCandy", conf.find_key_line("options", "ParallelDownloads"))
+    setup_pacman_defaults(conf)
     conf.write(write_file)
 
     # Restore Point
