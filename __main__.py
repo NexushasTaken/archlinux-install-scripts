@@ -366,6 +366,9 @@ def post_install():
     # Hardware clock
     run("hwclock", "--systohc")
 
+    # Enable ntp : systemd-timesyncd
+    run("timedatectl", "set-ntp" "true")
+
     # Bootloader
     run("grub-install", "--target=x86_64-efi", "--efi-directory=/boot", "--bootloader-id=GRUB")
     run("grub-mkconfig", "-o", "/boot/grub/grub.cfg")
