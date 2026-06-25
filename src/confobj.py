@@ -1,6 +1,14 @@
 # vi: tabstop=4 shiftwidth=4 softtabstop=4 expandtab
 from pathlib import Path
-from typing import List, Optional, Union, Tuple, Callable
+from typing import List, Optional, Union, Tuple, Callable, NamedTuple
+
+
+class _LineInfo(NamedTuple):
+    """Parsed structural info about a single line, commented or not."""
+    kind: str  # "section" | "key" | "other"
+    name: str  # section name or key name (meaningless if kind == "other")
+    commented: bool  # True if hidden behind one or more leading '#'
+    hash_count: int  # number of leading '#' layers stripped to reveal it
 
 
 class ConfObj:
@@ -75,33 +83,104 @@ class ConfObj:
     # -------------------------------
     # Internal helpers
     # -------------------------------
-    def _find_section_bounds(self, section: str) -> Optional[Tuple[int, int]]:
+    def _strip_comment_layers(self, raw: str) -> Tuple[str, int]:
+        """
+        Strip ALL leading comment layers from a line.
+
+        A "layer" is a leading '#' plus any whitespace immediately after it.
+        Returns (revealed_content, number_of_layers_stripped).
+
+        Leading whitespace before the first '#' is ignored (not counted as
+        a layer, just ambient indentation) but is naturally dropped since we
+        work on the lstripped content.
+
+        Examples:
+            "key = 1"            -> ("key = 1", 0)
+            "#key = 1"           -> ("key = 1", 1)
+            "#  key = 1"         -> ("key = 1", 1)
+            "##key = 1"          -> ("key = 1", 2)
+            "#  #  key = 1"      -> ("key = 1", 2)
+        """
+        content = raw.lstrip()
+        layers = 0
+        while content.startswith("#"):
+            content = content[1:].lstrip()
+            layers += 1
+        return content, layers
+
+    def _classify_line(self, raw: str) -> _LineInfo:
+        """
+        Classify a raw line, looking through any number of comment layers.
+
+        This is the SINGLE source of truth for "what is this line". Every
+        other method (section bounds, key lookup, commenting) is built on
+        top of this so behavior can't drift between methods.
+        """
+        content, layers = self._strip_comment_layers(raw)
+
+        if not content:
+            return _LineInfo("other", "", layers > 0, layers)
+
+        if content.startswith("[") and content.endswith("]"):
+            name = content[1:-1].strip()
+            if self.is_section_name_valid(name):
+                return _LineInfo("section", name, layers > 0, layers)
+            return _LineInfo("other", "", layers > 0, layers)
+
+        if "=" in content:
+            key = content.split("=", 1)[0].strip()
+        else:
+            key = content.strip()
+
+        if self.is_key_name_valid(key):
+            return _LineInfo("key", key, layers > 0, layers)
+
+        return _LineInfo("other", "", layers > 0, layers)
+
+    def _is_valid_conf_line(self, line: str) -> bool:
+        """
+        Check if a line is valid conf syntax (section header or key line),
+        ignoring any comment layer it may be hidden behind.
+        """
+        info = self._classify_line(line)
+        return info.kind in ("section", "key")
+
+    def _find_section_bounds(self,
+                             section: str,
+                             include_commented_header: bool = True
+                             ) -> Optional[Tuple[int, int]]:
         """
         Return (start_index, end_index) of a section block.
-        The end index is one past the last valid key line in the section,
-        not including trailing comments or blank lines.
+
+        `start` is the line index of the section header (commented or not,
+        when `include_commented_header` is True; only uncommented headers
+        are matched when it is False).
+
+        `end` is one past the LAST line that belongs to this section, i.e.
+        the index of the next section header (commented or not), or
+        len(self.lines) if this is the last section. This means trailing
+        blank lines and trailing comments that belong "under" this section
+        are included in its bounds -- which is what every caller actually
+        wants (set_key should append after trailing comments, del_section
+        should remove them, comment/uncomment should cover them).
         """
-        sec_line = f"[{section}]"
-        try:
-            start = next(i for i, line in enumerate(self.lines) if line.strip() == sec_line)
-        except StopIteration:
+        start = None
+        for i, line in enumerate(self.lines):
+            info = self._classify_line(line)
+            if info.kind == "section" and info.name == section:
+                if info.commented and not include_commented_header:
+                    continue
+                start = i
+                break
+        if start is None:
             return None
 
-        # Default end is just after the header
-        end = start + 1
-        last_key_idx = start
-
-        # Scan until next section header or EOF
+        end = len(self.lines)
         for i in range(start + 1, len(self.lines)):
-            stripped = self.lines[i].strip()
-            if stripped.startswith("[") and stripped.endswith("]"):
-                break  # stop at next section header
-            if self._is_valid_conf_line(stripped) and not (stripped.startswith("[") and stripped.endswith("]")):
-                last_key_idx = i
-            elif self.is_key_name_valid(stripped):
-                last_key_idx = i
-        # end is one past the last key line
-        end = last_key_idx + 1 if last_key_idx > start else start + 1
+            info = self._classify_line(self.lines[i])
+            if info.kind == "section":
+                end = i
+                break
 
         return start, end
 
@@ -109,61 +188,36 @@ class ConfObj:
         """
         Return list of (line_index, key_name) for UNCOMMENTED key lines in a section.
         """
-        bounds = self._find_section_bounds(section)
+        bounds = self._find_section_bounds(section,
+                                           include_commented_header=False)
         if not bounds:
             return []
         start, end = bounds
         keys: List[Tuple[int, str]] = []
         for i in range(start + 1, end):
-            raw = self.lines[i]
-            stripped = raw.strip()
-            if not stripped or stripped.startswith("#"):
-                continue
-            # Only consider valid key lines
-            if self._is_valid_conf_line(stripped) and not (stripped.startswith("[") and stripped.endswith("]")):
-                key = stripped.split("=", 1)[0].strip()
-                keys.append((i, key))
-            elif self.is_key_name_valid(stripped):
-                keys.append((i, stripped))
+            info = self._classify_line(self.lines[i])
+            if info.kind == "key" and not info.commented:
+                keys.append((i, info.name))
         return keys
 
-    def _is_valid_conf_line(self, line: str) -> bool:
-        """
-        Check if a line is valid conf syntax (section header or key line).
-        """
-        stripped = line.strip()
-        if not stripped:
-            return False
-        if stripped.startswith("[") and stripped.endswith("]"):
-            return True
-        if "=" in stripped:
-            key = stripped.split("=", 1)[0].strip()
-            return self.is_key_name_valid(key)
-        return self.is_key_name_valid(stripped)
-
-    def _find_commented_key_line(self, section: str, key: str) -> Optional[int]:
+    def _find_commented_key_line(self, section: str,
+                                 key: str) -> Optional[int]:
         """
         Find the line index of a COMMENTED key inside a section.
 
-        Logic:
-        - Consider lines where, after removing leading whitespace, the first non-space is '#'.
-        - Remove that single '#' and any spaces immediately following it to form a candidate.
-        - If the candidate is valid conf syntax and its key name matches, return the index.
+        A key is considered "inside" the section if it falls within the
+        section's bounds, even if the section's own header is itself
+        commented out (e.g. uncommenting a single key inside a fully
+        commented-out section must still work).
         """
-        bounds = self._find_section_bounds(section)
+        bounds = self._find_section_bounds(section,
+                                           include_commented_header=True)
         if not bounds:
             return None
         start, end = bounds
         for i in range(start + 1, end):
-            raw = self.lines[i]
-            stripped_leading = raw.lstrip()
-            if not stripped_leading.startswith("#"):
-                continue
-            candidate = stripped_leading[1:].lstrip()  # simulate a single uncomment for validation
-            if not self._is_valid_conf_line(candidate):
-                continue
-            k = candidate.split("=", 1)[0].strip() if "=" in candidate else candidate.strip()
-            if k == key:
+            info = self._classify_line(self.lines[i])
+            if info.kind == "key" and info.commented and info.name == key:
                 return i
         return None
 
@@ -180,28 +234,18 @@ class ConfObj:
 
     def _match_section_header(self, line: str, section: str) -> bool:
         """
-        True if line is a header for `section`, whether commented or not.
-        Examples: "[section]" or "#   [section]".
+        True if line is a header for `section`, whether commented
+        (any number of layers) or not.
         """
-        s = line.strip()
-        if s == f"[{section}]":
-            return True
-        if s.startswith("#"):
-            cand = s[1:].lstrip()
-            return cand == f"[{section}]"
-        return False
+        info = self._classify_line(line)
+        return info.kind == "section" and info.name == section
 
     def _is_any_section_header(self, line: str) -> bool:
         """
-        True if line is any section header, commented or not.
+        True if line is any section header, commented (any number of
+        layers) or not.
         """
-        s = line.strip()
-        if s.startswith("[") and s.endswith("]"):
-            return True
-        if s.startswith("#"):
-            cand = s[1:].lstrip()
-            return cand.startswith("[") and cand.endswith("]")
-        return False
+        return self._classify_line(line).kind == "section"
 
     # -------------------------------
     # Public API
@@ -210,24 +254,20 @@ class ConfObj:
         """
         Find the line index of an UNCOMMENTED key inside a section.
         """
-        bounds = self._find_section_bounds(section)
+        bounds = self._find_section_bounds(section,
+                                           include_commented_header=False)
         if not bounds:
             return None
         start, end = bounds
         for i in range(start + 1, end):
-            raw = self.lines[i]
-            stripped = raw.strip()
-            if not stripped or stripped.startswith("#"):
-                continue  # ignore commented lines entirely
-            if not self._is_valid_conf_line(stripped):
-                continue
-            # Extract key name
-            k = stripped.split("=", 1)[0].strip() if "=" in stripped else stripped
-            if k == key:
+            info = self._classify_line(self.lines[i])
+            if info.kind == "key" and not info.commented and info.name == key:
                 return i
         return None
 
-    def insert_line(self, line: str, line_number: Optional[int] = None) -> bool:
+    def insert_line(self,
+                    line: str,
+                    line_number: Optional[int] = None) -> bool:
         """
         Insert a line into the configuration if it is valid conf syntax.
 
@@ -288,14 +328,16 @@ class ConfObj:
 
     def has_section(self, section: str) -> bool:
         """
-        Check if a section exists.
+        Check if an UNCOMMENTED section exists.
         """
         assert self.is_section_name_valid(section)
-        return self._find_section_bounds(section) is not None
+        bounds = self._find_section_bounds(section,
+                                           include_commented_header=False)
+        return bounds is not None
 
     def add_section(self, section: str) -> None:
         """
-        Add a new section if it does not exist.
+        Add a new section if it does not exist (as an uncommented section).
         """
         assert self.is_section_name_valid(section)
         if not self.has_section(section):
@@ -303,10 +345,14 @@ class ConfObj:
 
     def del_section(self, section: str) -> None:
         """
-        Delete a section and all its keys.
+        Delete a section and all its keys, including any trailing
+        comments/blank lines that belong to it (i.e. everything up to
+        the next section header or EOF). Matches the section whether
+        its header is commented or not.
         """
         assert self.is_section_name_valid(section)
-        bounds = self._find_section_bounds(section)
+        bounds = self._find_section_bounds(section,
+                                           include_commented_header=True)
         if bounds:
             start, end = bounds
             del self.lines[start:end]
@@ -334,10 +380,13 @@ class ConfObj:
             return line.split("=", 1)[1].strip()
         return None
 
-    def set_key(self, key: str, value: Optional[Union[int, float, str, bool]]) -> None:
+    def set_key(self, key: str, value: Optional[Union[int, float, str,
+                                                      bool]]) -> None:
         """
         Set or update an UNCOMMENTED key in a section.
-        If an uncommented key exists, update it. Otherwise append a new uncommented key.
+        If an uncommented key exists, update it in place. Otherwise append
+        a new uncommented key at the true end of the section (after any
+        trailing comments/blank lines belonging to it).
         Commented lines are ignored and left as-is.
         """
         assert key.count(".") == 1
@@ -348,18 +397,25 @@ class ConfObj:
         if not self.has_section(section):
             self.add_section(section)
 
-        bounds = self._find_section_bounds(section)
-        assert bounds is not None
-        _, end = bounds
-
         idx = self.find_key_line(section, k)
         new_text = k if value is None else f"{k} = {value}"
         if idx is not None:
             self.lines[idx] = new_text
             return
 
-        # Append at end of section as a new uncommented key
-        self.lines.insert(end, new_text)
+        bounds = self._find_section_bounds(section,
+                                           include_commented_header=False)
+        assert bounds is not None
+        _, end = bounds
+
+        # Append right after the last non-blank line in the section so we
+        # don't wedge the new key in the middle of trailing comments, but
+        # still land it inside the section's bounds (before the next header).
+        insert_at = end
+        while insert_at > 0 and self.lines[insert_at - 1].strip() == "":
+            insert_at -= 1
+
+        self.lines.insert(insert_at, new_text)
 
     def del_key(self, key: str) -> None:
         """
@@ -374,48 +430,45 @@ class ConfObj:
 
     def comment_section(self, section: str) -> None:
         """
-        Comment out an entire section (header + keys) until the next section.
-        Only valid conf lines are commented. Does not double-comment existing comments.
+        Comment out an entire section (header + keys + trailing
+        comments/blank lines belonging to it) until the next section.
+        Only valid conf lines are commented. Does not double-comment
+        lines that are already commented.
         """
-        bounds = self._find_section_bounds(section)
+        bounds = self._find_section_bounds(section,
+                                           include_commented_header=True)
         if not bounds:
             return
         start, end = bounds
         for i in range(start, end):
             line = self.lines[i]
-            if self._is_valid_conf_line(line) and not line.lstrip().startswith("#"):
+            if self._is_valid_conf_line(
+                    line) and not line.lstrip().startswith("#"):
                 self.lines[i] = "#" + line
 
     def uncomment_section(self, section: str) -> None:
         """
-        Uncomment an entire section (header + keys) until the next section.
-        Works even if the section header itself is commented.
+        Uncomment an entire section (header + keys + trailing
+        comments/blank lines belonging to it) until the next section.
+        Works even if the section header itself is commented, and even
+        if it is commented behind multiple '#' layers.
         Only valid conf lines are uncommented.
-        Removes the first '#' and strips leading spaces after it.
+        Removes one '#' layer (and the spaces immediately after it) per
+        call, same as uncomment_key.
         """
-        # find start: match commented or uncommented header
-        try:
-            start = next(i for i, line in enumerate(self.lines) if self._match_section_header(line, section))
-        except StopIteration:
+        bounds = self._find_section_bounds(section,
+                                           include_commented_header=True)
+        if not bounds:
             return
+        start, end = bounds
 
-        # find end: next header (commented or uncommented), or EOF
-        try:
-            end = next(
-                i for i, line in enumerate(self.lines[start + 1:], start=start + 1)
-                if self._is_any_section_header(line)
-            )
-        except StopIteration:
-            end = len(self.lines)
-
-        # process block
         for i in range(start, end):
             line = self.lines[i]
-            if line.lstrip().startswith("#"):
-                # Remove first '#' then strip leading spaces
-                new_line = line.lstrip()[1:].lstrip()
-                if self._is_valid_conf_line(new_line):
-                    self.lines[i] = new_line
+            if not line.lstrip().startswith("#"):
+                continue
+            candidate = self._uncomment_line_once(line)
+            if self._is_valid_conf_line(candidate):
+                self.lines[i] = candidate
 
     def comment_key(self, key: str) -> None:
         """
@@ -428,12 +481,14 @@ class ConfObj:
         if idx is None:
             return
         line = self.lines[idx]
-        if self._is_valid_conf_line(line) and not line.lstrip().startswith("#"):
+        if self._is_valid_conf_line(
+                line) and not line.lstrip().startswith("#"):
             self.lines[idx] = "#" + line
 
     def uncomment_key(self, key: str) -> None:
         """
         Uncomment a specific key line in a section.
+        Works even if the section itself (its header) is commented out.
         Only valid conf lines are uncommented.
         Removes the first '#' and strips the spaces immediately after it.
         """
@@ -443,12 +498,12 @@ class ConfObj:
         if idx is None:
             return
         raw = self.lines[idx]
-        # Build candidate for validation (as if uncommented)
-        candidate = raw.lstrip()[1:].lstrip()
+        candidate = self._uncomment_line_once(raw)
         if self._is_valid_conf_line(candidate):
-            self.lines[idx] = self._uncomment_line_once(raw)
+            self.lines[idx] = candidate
 
-    def write(self, writer: Optional[Callable[[str, str], None]] = None) -> None:
+    def write(self,
+              writer: Optional[Callable[[str, str], None]] = None) -> None:
         """
         Write the current configuration back to the file.
 
