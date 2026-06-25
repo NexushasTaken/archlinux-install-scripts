@@ -24,7 +24,9 @@ POST_SETUP_PATH = ROOT_MOUNT + "/" + str(SETUP_NAME.name)
 
 args: Namespace
 
-# ===== Logger & Helpers (from utils.sh) ======
+# ----------------------------------------------------------------------------------
+#  Logger & Helpers
+# ----------------------------------------------------------------------------------
 
 
 class Logger:
@@ -135,8 +137,11 @@ class Logger:
 
 log = Logger()
 
+# ----------------------------------------------------------------------------------
+#  Command execution
+# ----------------------------------------------------------------------------------
 
-# ===== Command execution =====
+
 def run(*cmd, check=True, ask=False, force=False):
     arguments = []
     for part in cmd:
@@ -187,7 +192,11 @@ def copy(*srcs, dst: str, recursive=False, check=True):
     return run(*arguments, *srcs, dst, check=check)
 
 
-# ===== Helpers =====
+# ----------------------------------------------------------------------------------
+#  Helpers
+# ----------------------------------------------------------------------------------
+
+
 def review_file(prompt: str, file: str):
     if not log.ask(prompt, True):
         return
@@ -259,7 +268,11 @@ def read_file(file: str) -> str:
     return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
-# ===== Steps =====
+# ----------------------------------------------------------------------------------
+#  Steps
+# ----------------------------------------------------------------------------------
+
+
 def setup_umount_partitions():
     run_bash(
         f'umount $(mount | grep {quote(DRIVE)} | cut -d" " -f1 | tac) 2>/dev/null || true'
@@ -351,7 +364,11 @@ def finalize(args):
         setup_umount_partitions()
 
 
-# ===== Install Archlinux System =====
+# ----------------------------------------------------------------------------------
+#  Install Archlinux System
+# ----------------------------------------------------------------------------------
+
+
 def pre_install():
     # if not args.dry_run and read_file("/etc/hostname").strip() != "archiso":
     #     log.error("Pre-install must be perform inside archlinux live installation media.", do_exit=True)
@@ -363,7 +380,11 @@ def pre_install():
     finalize(args)
 
 
-# ===== Final setup (post-chroot) =====
+# ----------------------------------------------------------------------------------
+#  Final setup (post-chroot)
+# ----------------------------------------------------------------------------------
+
+
 def post_install():
     if not args.dry_run and read_file("/etc/hostname").strip() != "":
         log.error("Post-install must be perform inside arch-chroot.",
