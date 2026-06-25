@@ -28,6 +28,7 @@ args: Namespace
 
 
 class Logger:
+
     def __init__(self):
         self.enabled = sys.stdout.isatty()
         self._init_colors()
@@ -70,7 +71,9 @@ class Logger:
 
     def run(self, msg):
         if args.dry_run:
-            self.echo(f"{self.color(self.YELLOW, '[DRY-RUN]')} {self.color(self.GREEN, 'RUN')}:  {msg}")
+            self.echo(
+                f"{self.color(self.YELLOW, '[DRY-RUN]')} {self.color(self.GREEN, 'RUN')}:  {msg}"
+            )
         else:
             self.echo(f"{self.color(self.GREEN, '[RUN ]')} {msg}")
 
@@ -89,7 +92,9 @@ class Logger:
 
         hint = "[Y/n]" if default else "[y/N]"
 
-        print(f"{self.color(self.GREEN, '[ASK ]')} {prompt} {hint} ", end="", flush=True)
+        print(f"{self.color(self.GREEN, '[ASK ]')} {prompt} {hint} ",
+              end="",
+              flush=True)
         if tries <= 0:
             tries = len(tries_prompts)
 
@@ -152,7 +157,8 @@ def run(*cmd, check=True, ask=False, force=False):
 
     result = subprocess.run(arguments)
     if check and result.returncode != 0:
-        log.error(f"Command failed ({result.returncode}): {cmd_str}", do_exit=True)
+        log.error(f"Command failed ({result.returncode}): {cmd_str}",
+                  do_exit=True)
         # raise subprocess.CalledProcessError(result.returncode, arguments)
     return result.returncode
 
@@ -191,7 +197,8 @@ def review_file(prompt: str, file: str):
 def review_content(prompt: str, content: str):
     if not log.ask(prompt, True):
         return
-    with tempfile.NamedTemporaryFile(mode="w+", delete=False, encoding="utf-8") as tmp:
+    with tempfile.NamedTemporaryFile(mode="w+", delete=False,
+                                     encoding="utf-8") as tmp:
         tmp.write(content)
         tmp.flush()
         tmp_path = tmp.name
@@ -233,12 +240,16 @@ def write_file(file: str, content: str, mode="overwrite"):
             f.write(content)
 
 
-def sed(pattern: str, replacement: str, filename: str, backup_prefix=".bk") -> int:
+def sed(pattern: str,
+        replacement: str,
+        filename: str,
+        backup_prefix=".bk") -> int:
     repl = rf"s/{pattern}/{replacement}/"
     if log.ask("Review the contents?"):
         run_bash(f"sed {quote(repl)} {filename} | {PAGER}", force=True)
         if not log.ask("Continue to sed?"):
-            log.info(f"Skipped: sed -i{backup_prefix} {quote(repl)} {filename}")
+            log.info(
+                f"Skipped: sed -i{backup_prefix} {quote(repl)} {filename}")
             return
     run("sed", f"-i{backup_prefix}", repl, filename)
 
@@ -250,7 +261,9 @@ def read_file(file: str) -> str:
 
 # ===== Steps =====
 def setup_umount_partitions():
-    run_bash(f'umount $(mount | grep {quote(DRIVE)} | cut -d" " -f1 | tac) 2>/dev/null || true')
+    run_bash(
+        f'umount $(mount | grep {quote(DRIVE)} | cut -d" " -f1 | tac) 2>/dev/null || true'
+    )
 
 
 def setup_partitions(args):
@@ -281,7 +294,8 @@ def setup_pacman_defaults(conf: ConfObj):
     conf.uncomment_key("options.ParallelDownloads")
     conf.set_key("options.ParallelDownloads", 1)
     if not conf.has_key("options.ILoveCandy"):
-        conf.insert_line("ILoveCandy", conf.find_key_line("options", "ParallelDownloads"))
+        conf.insert_line("ILoveCandy",
+                         conf.find_key_line("options", "ParallelDownloads"))
 
     if log.ask(f"Setup custom repository({REPO_NAME})?"):
         conf.add_section(REPO_NAME)
@@ -323,7 +337,8 @@ def gen_fstab(args):
     fstab = Path(ROOT_MOUNT) / "etc/fstab"
     if log.ask("Run genfstab?", True):
         if fstab.exists() and fstab.read_text().count("\n") > 4:
-            review_content("fstab seems populated, Review the file?", str(fstab))
+            review_content("fstab seems populated, Review the file?",
+                           str(fstab))
             if not log.ask("Continue to run genfstab?", False):
                 return
         run_bash(f"genfstab -U {quote(ROOT_MOUNT)} >> {quote(str(fstab))}")
@@ -351,14 +366,17 @@ def pre_install():
 # ===== Final setup (post-chroot) =====
 def post_install():
     if not args.dry_run and read_file("/etc/hostname").strip() != "":
-        log.error("Post-install must be perform inside arch-chroot.", do_exit=True)
+        log.error("Post-install must be perform inside arch-chroot.",
+                  do_exit=True)
 
     # Timezone and Localization
     run("ln", "-sf", "/usr/share/zoneinfo/Asia/Manila", "/etc/localtime")
 
     # Use sed for simple line uncommenting as in the bash script
     run_bash("sed -i '/^#en_US\\.UTF-8/ s/^#//' /etc/locale.gen")
-    run("locale-gen")  # Adding locale-gen as it's usually required after editing locale.gen
+    run(
+        "locale-gen"
+    )  # Adding locale-gen as it's usually required after editing locale.gen
 
     # Hostname
     write_file("/etc/hostname", HOST_NAME, mode="overwrite")
@@ -367,10 +385,12 @@ def post_install():
     run("hwclock", "--systohc")
 
     # Enable ntp : systemd-timesyncd
-    run("timedatectl", "set-ntp" "true")
+    run("timedatectl", "set-ntp"
+        "true")
 
     # Bootloader
-    run("grub-install", "--target=x86_64-efi", "--efi-directory=/boot", "--bootloader-id=GRUB")
+    run("grub-install", "--target=x86_64-efi", "--efi-directory=/boot",
+        "--bootloader-id=GRUB")
     run("grub-mkconfig", "-o", "/boot/grub/grub.cfg")
 
     # Pacman Configuration
@@ -413,20 +433,26 @@ def post_install():
 
 try:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dry-run", action="store_true",
+    parser.add_argument("--dry-run",
+                        action="store_true",
                         help="Print commands without executing")
-    parser.add_argument("--force-sudo", action="store_true",
+    parser.add_argument("--force-sudo",
+                        action="store_true",
                         help="Run commands as sudo")
-    parser.add_argument("--pre-install", action="store_true",
+    parser.add_argument("--pre-install",
+                        action="store_true",
                         help="Install the archlinux system.")
-    parser.add_argument("--post-install", action="store_true",
+    parser.add_argument("--post-install",
+                        action="store_true",
                         help="Final setup after installing archlinux system.")
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("must be run as sudo")
 
     if not (args.pre_install or args.post_install):
-        parser.error("You must specify at least --pre-install or --post-install or both")
+        parser.error(
+            "You must specify at least --pre-install or --post-install or both"
+        )
 
     if args.pre_install:
         pre_install()
