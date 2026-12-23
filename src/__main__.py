@@ -406,10 +406,10 @@ def post_install():
     run("hwclock", "--systohc")
 
     # Enable ntp : systemd-timesyncd
-    run("timedatectl", "set-ntp"
-        "true")
+    run("timedatectl", "set-ntp", "true")
 
     # Bootloader
+    run("sed", "-i", "$GRUB_DISABLE_BOOTNEXT=true", "/etc/default/grub")
     run("grub-install", "--target=x86_64-efi", "--efi-directory=/boot",
         "--bootloader-id=GRUB")
     run("grub-mkconfig", "-o", "/boot/grub/grub.cfg")
@@ -433,12 +433,9 @@ def post_install():
         log.info(f"Set '{USER_NAME}' password")
         run("passwd", USER_NAME)
 
-        if log.ask(f"Make user named {quote(USER_NAME)} by sudo?"):
+        if log.ask(f"Add user named {quote(USER_NAME)} to wheel group?"):
             run("usermod", "-aG", "wheel", USER_NAME)
             sed(r"^# \(%wheel ALL=(ALL:ALL) ALL\)$", r"\1", "/etc/sudoers")
-
-    # TODO: add USER_NAME to wheel group
-    # TODO: uncomment the wheel line in visudo
 
     log.info("Set 'root' password")
     run("passwd", "root")
